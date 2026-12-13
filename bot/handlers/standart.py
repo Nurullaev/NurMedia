@@ -98,6 +98,7 @@ async def handle_download(message: types.Message, url: str):
     tmpdir = tempfile.mkdtemp(prefix="ytdl_")
     downloader = Downloader(url, msg, tmpdir)
     success = False
+    keep_status_message = False
     try:
         # download (throttled: at most 2 at once, so we don't burst the source)
         try:
@@ -125,6 +126,9 @@ async def handle_download(message: types.Message, url: str):
         try:
             await message.answer_video(types.FSInputFile(video_path), caption=caption, width=width, height=height)
         except Exception as e:
+            # This message becomes the final download link (or upload error),
+            # so cleanup must not delete it together with transient progress.
+            keep_status_message = True
             await msg.edit_text(f"<code>{u}</code>\n\n📦 Видео больше 50 МБ — загружаю на файлообменник…")
             try:
                 filebin_url = await asyncio.to_thread(publish, message.from_user.id, video_path)
@@ -145,7 +149,8 @@ async def handle_download(message: types.Message, url: str):
         await notify_admin(message.bot, f"✅ <code>{u}</code>")
         if message.text.strip() == url:  # only a bare link; keep messages with the user's own text
             await safe_delete(message)
-        await safe_delete(msg)
+        if not keep_status_message:
+            await safe_delete(msg)
         success = True
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
